@@ -9,6 +9,42 @@
 Compte rendu de TP Actionneurs et Automatique Appliquée (ENSEA, 3A ESE).  
 Groupe : BARONA KOYAZANDE YOUSFI
 
+## Structure du projet
+
+```text
+2627_ESE_AAA_BARONA_KOYAZANDE/
+├── Core/
+│   ├── Inc/
+│   │   ├── acquisition/        # Headers ADC (analog.h) et codeur (encoder.h)
+│   │   ├── control/            # Headers moteur, vitesse et courant (motor.h, control.h, control_current.h)
+│   │   ├── user_interface/     # Headers shell UART, boutons et NeoPixel
+│   │   ├── app.h, state.h      # Point d'entrée applicatif et machine à états
+│   │   └── main.h, adc.h, dma.h, gpio.h, tim.h, usart.h, usb.h
+│   ├── Src/
+│   │   ├── acquisition/
+│   │   │   ├── analog.c        # Acquisition ADC2 + DMA (tensions/courants) et protection > 20 A
+│   │   │   └── encoder.c       # Mesure de vitesse par codeur incrémental (TIM8)
+│   │   ├── control/
+│   │   │   ├── motor.c         # Pilotage PWM TIM1 et rampe d'accélération
+│   │   │   ├── control.c       # Boucle externe de vitesse (100 Hz, correcteur PI Tustin)
+│   │   │   └── control_current.c # Boucle interne de courant (40 kHz, correcteur PI Tustin)
+│   │   ├── user_interface/
+│   │   │   ├── shell.c         # Interface ligne de commande sur USART3 (115200 bauds)
+│   │   │   ├── button.c        # Gestion des 3 boutons poussoirs
+│   │   │   └── neopixel.c      # LED RGB (TIM3_CH1 + DMA), indication limitation de courant
+│   │   ├── app.c               # init_device() et boucle périodique loop() (10 ms)
+│   │   ├── state.c             # Machine à états (INIT, IDLE, LOOP_OPENED, LOOP_CLOSED)
+│   │   └── main.c, adc.c, dma.c, gpio.c, tim.c, usart.c, usb.c
+│   └── Startup/
+├── Drivers/                    # CMSIS et STM32G4xx HAL Driver
+├── docs/
+│   ├── tek00000.png            # Oscillogramme Séance 1 (4 PWM complémentaires décalées, alpha = 0.6)
+│   └── tek00001.png            # Oscillogramme Séance 3 (courant moteur, PWM et tension différentielle)
+├── Inverter_STM32G431CBU6.ioc  # Configuration STM32CubeMX
+├── CMakeLists.txt              # Build CMake / CubeIDE
+└── README.md
+```
+
 
 
 ## 1. Objectifs et bilan de la Séance 1
