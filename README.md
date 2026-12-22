@@ -39,7 +39,7 @@ Groupe : BARONA KOYAZANDE YOUSFI
 │   │   └── Startup/
 │   ├── Drivers/                    # CMSIS et STM32G4xx HAL Driver
 │   ├── Inverter_STM32G431CBU6.ioc  # Configuration STM32CubeMX
-│   └── CMakeLists.txt              # Build CMake / CubeIDE
+│   └── STM32G431CBUX_FLASH.ld      # Script de linkage STM32CubeIDE
 ├── docs/
 │   ├── tek00000.png                # Oscillogramme Séance 1 (4 PWM complémentaires décalées, alpha = 0.6)
 │   └── tek00001.png                # Oscillogramme Séance 3 (courant moteur, PWM et tension différentielle)
