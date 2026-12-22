@@ -17,6 +17,7 @@
 #include "acquisition/encoder.h"
 #include "control/motor.h"
 #include "control/control.h"
+#include "control/control_current.h"
 
 static char shell_uart3_received_char;
 
@@ -94,10 +95,13 @@ void init_device(void){
 	encoderInit(&h_encoder1, &htim8, -2.9296875, 0.01); // -1*(60*100)/(1024*2), -1 : inv A et B, 60 sec / min, 100Hz, 1024 tic / turn, 2 count / tic, 0.01 ms
 
 	// MOTOR INIT
-	motorInit(&h_motor1, &htim1, TIM_CHANNEL_1 | TIM_CHANNEL_2, 1, 24, 1500); // K, Vmax, speed_max
+	motorInit(&h_motor1, &htim1, TIM_CHANNEL_1 | TIM_CHANNEL_2, 1, 48, 3000); // K, Vmax, speed_max
 
-	// CONTROL INIT
-	controlInit(&h_control1, &h_motor1, &h_encoder1, 0, 0, 0, 0, 0);
+	// CONTROL INIT (Speed loop @ 100 Hz: P=0.224, I=0.061 in rad/s -> scaled by 2*pi/60 for RPM, Tustin)
+	controlInit(&h_control1, &h_motor1, &h_encoder1, -1.0f, 0.0f, 0.023489f, -0.023425f, 0.0f);
+
+	// CURRENT CONTROL INIT (Current loop @ 40 kHz: P=0.009, I=18 -> Tustin, alpha in [0, 1])
+	controlCurrentInit(&h_control_current1, &h_motor1, &h_analogInput1, -1.0f, 0.0f, 0.009225f, -0.008775f, 0.0f, 1.0f);
 
 	// TICK INIT
 	HAL_TIM_Base_Start_IT(&htim4);
@@ -133,11 +137,44 @@ void loop(){
 	encoderUpdate(&h_encoder1);
 	FSM_Update(&h_control1);
 	controlUpdate(&h_control1);
-	controlUpdateMotorSpeed(&h_control1);
+
+	if(h_control1.loop_status == LOOP_CLOSED){
+		/* Cascade: speed loop output (A) feeds inner 40 kHz current loop target */
+		h_control_current1.target = h_control1.u_k;
+		h_control_current1.loop_status = LOOP_CLOSED;
+		h_control_current1.pwm_status = h_control1.pwm_status;
+	}
+	else{
+		if(h_control_current1.loop_status != LOOP_UNDEFINED ||
+				h_control_current1.pwm_status != PWM_DISABLED){
+			controlCurrentSetLoop(&h_control_current1, LOOP_UNDEFINED);
+		}
+		controlUpdateMotorSpeed(&h_control1);
+	}
 
 	// In manual/test mode, update motor duty ramping
 	if(h_control1.pwm_status == PWM_DISABLED && h_motor1.started){
 		motorUpdate(&h_motor1);
+	}
+
+	// Turn NeoPixel blue whenever current limitation is active
+	{
+		static uint8_t prev_current_limited = 0;
+		float i_u_meas = h_analogInput1.values[3];
+		uint8_t is_current_limited = (h_control1.current_limited ||
+				(h_control_current1.pwm_status == PWM_ENABLED &&
+				 (i_u_meas >= h_control1.output_limit || i_u_meas <= -h_control1.output_limit)));
+
+		if(is_current_limited != prev_current_limited){
+			if(is_current_limited){
+				neoPixelSetRGBColor(&h_ledstring1, 0, 0, 0, 100);
+			} else {
+				neoPixelSetRGBColor(&h_ledstring1, 0, 0, 0, 0);
+			}
+			if(neoPixelRepaint(&h_ledstring1) == HAL_OK){
+				prev_current_limited = is_current_limited;
+			}
+		}
 	}
 
 	// Every 100 ms

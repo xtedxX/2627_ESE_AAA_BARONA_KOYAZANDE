@@ -113,7 +113,9 @@ void FSM_Update(h_control_t *hctrl){
 
 		// Set ouputs
 		if(hctrl->pwm_status == PWM_ENABLED){
-			motorStart(hctrl->hmotor);
+			if(hctrl->hmotor->started == 0){
+				motorStart(hctrl->hmotor);
+			}
 		}
 		else if(hctrl->pwm_status == PWM_DISABLED){
 			motorStop(hctrl->hmotor);

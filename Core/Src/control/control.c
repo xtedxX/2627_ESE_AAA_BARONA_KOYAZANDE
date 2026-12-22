@@ -12,6 +12,7 @@
 #include "stm32g4xx_hal.h"
 #include "user_interface/shell.h"
 #include "control/control.h"
+#include "control/control_current.h"
 #include "control/motor.h"
 
 
@@ -37,8 +38,11 @@ void controlInit(h_control_t *hctrl,
     hctrl->b2 = b2;
 
     hctrl->loop_status = LOOP_OPENED;
+    hctrl->pwm_status = PWM_DISABLED;
+    hctrl->output_limit = 5.0f;
 
     hctrl->reset = 1;
+    hctrl->current_limited = 0;
 
     /* Reset mémoire */
     hctrl->e_k = 0;
@@ -56,6 +60,8 @@ void controlInit(h_control_t *hctrl,
 	shellAdd(&hshell1, "setControlPwmDisable", controlShellSetPwnDisable, "deactivate pwm");
 	shellAdd(&hshell1, "setControlTarget", controlShellSetTarget, "set motor target speed");
 	shellAdd(&hshell1, "setKp", controlShellSetKp, "Set pure proportional gain Kp (Ki=0, Kd=0)");
+	shellAdd(&hshell1, "setSpeedCurrentLimit", controlShellSetCurrentLimit, "Set max current ref in A for speed loop");
+	shellAdd(&hshell1,"setCurrentTarget",controlCurrentShellSetTarget,"Set current target in amperes");
 
 }
 
@@ -74,29 +80,68 @@ void controlSetLoop(h_control_t *hctrl, loop_t mode){
  */
 void controlUpdate(h_control_t *hctrl)
 {
-    /* Calcul erreur */
-	hctrl->e_k = hctrl->target - encoderGetSpeed(hctrl->hencoder);
+    if (hctrl->reset ||
+        hctrl->pwm_status == PWM_DISABLED ||
+        hctrl->loop_status == LOOP_UNDEFINED)
+    {
+        hctrl->e_k = 0.0f;
+        hctrl->e_k_1 = 0.0f;
+        hctrl->e_k_2 = 0.0f;
+
+        hctrl->u_k = 0.0f;
+        hctrl->u_k_1 = 0.0f;
+        hctrl->u_k_2 = 0.0f;
+
+        hctrl->current_limited = 0;
+        hctrl->reset = 0;
+    }
+
+    if (hctrl->pwm_status == PWM_DISABLED ||
+        hctrl->loop_status == LOOP_UNDEFINED)
+    {
+        return;
+    }
+
+    float speed_meas = encoderGetSpeed(hctrl->hencoder);
 
     if (hctrl->loop_status == LOOP_CLOSED)
     {
-        /* Correcteur discret (forme générale IIR) */
+        /* Clamp target within +/-speed_max (step response without ramp) */
+        float target_clamped = hctrl->target;
+        if (hctrl->hmotor != NULL && hctrl->hmotor->speed_max > 0.0f) {
+            if (target_clamped > hctrl->hmotor->speed_max) target_clamped = hctrl->hmotor->speed_max;
+            if (target_clamped < -hctrl->hmotor->speed_max) target_clamped = -hctrl->hmotor->speed_max;
+        }
+
+        /* Calcul erreur (en RPM) */
+        hctrl->e_k = target_clamped - speed_meas;
+
+        /* Correcteur discret (forme générale IIR) -> consigne courant en A */
     	hctrl->u_k =  hctrl->b0 * hctrl->e_k
     	            + hctrl->b1 * hctrl->e_k_1
     	            + hctrl->b2 * hctrl->e_k_2
     	            - hctrl->a1 * hctrl->u_k_1
     	            - hctrl->a2 * hctrl->u_k_2;
+
+        hctrl->current_limited = 0;
+        if (hctrl->u_k >= hctrl->output_limit) {
+            hctrl->u_k = hctrl->output_limit;
+            hctrl->current_limited = 1;
+        }
+        if (hctrl->u_k <= -hctrl->output_limit) {
+            hctrl->u_k = -hctrl->output_limit;
+            hctrl->current_limited = 1;
+        }
     }
     else if(hctrl->loop_status == LOOP_OPENED)
     {
         /* Boucle ouverte */
+        hctrl->current_limited = 0;
+        hctrl->e_k = hctrl->target - speed_meas;
         hctrl->u_k = hctrl->target;
     }
-    else if(hctrl->loop_status == LOOP_UNDEFINED){
-    	/* Motor Off */
-    	hctrl->u_k = 0;
-    }
 
-    /* Mise à jour mémoire */
+    /* Mise à jour mémoire (avec commande saturée pour anti-windup) */
     hctrl->e_k_2 = hctrl->e_k_1;
     hctrl->e_k_1 = hctrl->e_k;
 
@@ -202,5 +247,14 @@ int controlShellSetKp(h_shell_t* h_shell, int argc, char** argv){
 	h_control1.a1 = 0.0f;
 	h_control1.a2 = 0.0f;
 	printf("Kp set to %.3f (b0=%.3f, Ki=0, Kd=0)\r\n", kp, kp);
+	return 0;
+}
+
+int controlShellSetCurrentLimit(h_shell_t* h_shell, int argc, char** argv){
+	if(argc != 2) return 1;
+	float lim = atof(argv[1]);
+	if(lim <= 0.0f || lim > 20.0f) return 1;
+	h_control1.output_limit = lim;
+	printf("Speed loop current limit set to +/-%.2f A\r\n", lim);
 	return 0;
 }

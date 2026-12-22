@@ -183,47 +183,110 @@ static int shellExec(h_shell_t* h_shell, char* buf)
  * @param h_shell The pointer to the shell instance.
  * @return Never returns, it's an infinite loop.
  */
+static void shellClearCurrentLine(h_shell_t* h_shell, int *idx)
+{
+	while (*idx > 0)
+	{
+		h_shell->drv.transmit("\b \b", 3);
+		(*idx)--;
+	}
+	h_shell->cmd_buffer[0] = '\0';
+}
+
 int shellRun(h_shell_t* h_shell)
 {
-	static int cmd_buffer_index;
+	static int cmd_buffer_index = 0;
+	static char last_cmd[SHELL_CMD_BUFFER_SIZE] = {0};
+	static int has_last_cmd = 0;
+	static uint8_t esc_state = 0; // 0: normal, 1: saw 0x1B (ESC), 2: saw '['
+
 	char c;
 	int size;
 
 	h_shell->drv.receive(&c, 1);
 
-	switch(c)
+	/* Handle ANSI escape sequences (e.g., Up arrow = 0x1B '[' 'A') */
+	if (esc_state == 1)
+	{
+		esc_state = (c == '[') ? 2 : 0;
+		return 0;
+	}
+	else if (esc_state == 2)
+	{
+		esc_state = 0;
+		if (c == 'A') // Up arrow
+		{
+			if (has_last_cmd)
+			{
+				shellClearCurrentLine(h_shell, &cmd_buffer_index);
+				size = (int)strlen(last_cmd);
+				if (size >= SHELL_CMD_BUFFER_SIZE)
+				{
+					size = SHELL_CMD_BUFFER_SIZE - 1;
+				}
+				memcpy(h_shell->cmd_buffer, last_cmd, (size_t)size);
+				h_shell->cmd_buffer[size] = '\0';
+				cmd_buffer_index = size;
+				h_shell->drv.transmit(h_shell->cmd_buffer, size);
+			}
+		}
+		// Ignore Down ('B'), Right ('C'), Left ('D'), etc. so they don't pollute cmd_buffer
+		return 0;
+	}
+
+	if ((uint8_t)c == 0x1B) // ESC
+	{
+		esc_state = 1;
+		return 0;
+	}
+
+	switch (c)
 	{
 	case '\r': // Process RETURN key
-		//case '\n':
+	case '\n':
 		size = snprintf(h_shell->print_buffer, SHELL_PRINT_BUFFER_SIZE, "\r\n");
 		h_shell->drv.transmit(h_shell->print_buffer, size);
-		h_shell->cmd_buffer[cmd_buffer_index++] = 0; // Add '\0' char at the end of the string
-		//		size = snprintf(h_shell->print_buffer, SHELL_PRINT_BUFFER_SIZE, ":%s\r\n", h_shell->cmd_buffer);
-		//		h_shell->drv.transmit(h_shell->print_buffer, size);
-		cmd_buffer_index = 0; // Reset buffer
+
+		if (cmd_buffer_index >= SHELL_CMD_BUFFER_SIZE)
+		{
+			cmd_buffer_index = SHELL_CMD_BUFFER_SIZE - 1;
+		}
+		h_shell->cmd_buffer[cmd_buffer_index] = '\0';
+
+		if (cmd_buffer_index > 0)
+		{
+			// Save raw command before shellExec() tokenizes spaces into '\0'
+			memcpy(last_cmd, h_shell->cmd_buffer, (size_t)cmd_buffer_index + 1U);
+			has_last_cmd = 1;
+		}
+
+		cmd_buffer_index = 0;
 		shellExec(h_shell, h_shell->cmd_buffer);
 		h_shell->drv.transmit(PROMPT, sizeof(PROMPT));
 		break;
 
 	case '\b': // Backspace
-		if (cmd_buffer_index > 0) // Is there a character to delete?
+	case 127:   // DEL (many terminals send 0x7F for Backspace)
+		if (cmd_buffer_index > 0)
 		{
-			h_shell->cmd_buffer[cmd_buffer_index] = '\0'; // Removes character from the buffer, '\0' character is required for shell_exec to work
 			cmd_buffer_index--;
-			h_shell->drv.transmit("\b \b", 3); // "Deletes" the character on the terminal
+			h_shell->cmd_buffer[cmd_buffer_index] = '\0';
+			h_shell->drv.transmit("\b \b", 3);
 		}
 		break;
 
-	default: // Other characters
-		// Only store characters if the buffer has space
-		if (cmd_buffer_index < SHELL_CMD_BUFFER_SIZE)
+	default:
+		if (cmd_buffer_index < (SHELL_CMD_BUFFER_SIZE - 1))
 		{
 			if (is_character_valid(c))
 			{
-				h_shell->drv.transmit(&c, 1); // echo
-				h_shell->cmd_buffer[cmd_buffer_index++] = c; // Store
+				h_shell->drv.transmit(&c, 1);
+				h_shell->cmd_buffer[cmd_buffer_index++] = c;
+				h_shell->cmd_buffer[cmd_buffer_index] = '\0';
 			}
 		}
+		break;
 	}
+
 	return 0;
 }

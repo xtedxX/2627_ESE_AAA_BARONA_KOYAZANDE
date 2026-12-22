@@ -40,11 +40,13 @@ typedef struct h_control_struct {
 
     /* États du système (mémoire) */
     float e_k, e_k_1, e_k_2; // Error en RPM
-    float u_k, u_k_1, u_k_2; // Commande en duty cycle entre -1 et 1
+    float u_k, u_k_1, u_k_2; // Commande (A en cascade, RPM en boucle ouverte)
+    float output_limit;      // Saturation courant max en boucle fermee (A)
 
     loop_t loop_status;
     enable_pwm_t pwm_status;
     uint8_t reset;
+    uint8_t current_limited;
 
 } h_control_t;
 
@@ -62,5 +64,6 @@ int controlShellSetPwnEnable(h_shell_t* h_shell, int argc, char** argv);
 int controlShellSetPwnDisable(h_shell_t* h_shell, int argc, char** argv);
 int controlShellSetTarget(h_shell_t* h_shell, int argc, char** argv);
 int controlShellSetKp(h_shell_t* h_shell, int argc, char** argv);
+int controlShellSetCurrentLimit(h_shell_t* h_shell, int argc, char** argv);
 
 #endif /* SRC_CONTROL_CONTROL_H_ */

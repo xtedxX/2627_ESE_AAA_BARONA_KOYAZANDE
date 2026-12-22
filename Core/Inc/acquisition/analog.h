@@ -33,5 +33,6 @@ extern h_analoginput_t h_analogInput1;
 HAL_StatusTypeDef analogInputInit(h_analoginput_t *analogInput, ADC_HandleTypeDef* hadc, int nb_channels);
 HAL_StatusTypeDef analogInputPrint(h_analoginput_t *analogInput);
 int analogShellGetCurrent(h_shell_t* h_shell, int argc, char** argv);
+int analogShellCalibrateCurrent(h_shell_t* h_shell, int argc, char** argv);
 
 #endif /* INC_ACQUISITION_ANALOG_H_ */

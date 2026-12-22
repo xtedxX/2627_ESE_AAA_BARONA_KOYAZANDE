@@ -4,8 +4,6 @@
 #include "main.h"
 #include "tim.h"
 
-#define MOTOR_RAMP_STEP 2U
-
 h_motor_t h_motor1;
 
 /* Init */
@@ -71,30 +69,18 @@ HAL_StatusTypeDef motorSetDutyCycle(h_motor_t *motor, float duty){
 }
 
 /* Application PWM */
+/* Application PWM */
 HAL_StatusTypeDef motorUpdate(h_motor_t *motor){
 
 	uint32_t ARR = __HAL_TIM_GET_AUTORELOAD(motor->htim);
 
-	if(motor->ccr_target > ARR-10) motor->ccr_target = ARR-10;
+	if(motor->ccr_target > ARR - 10) motor->ccr_target = ARR - 10;
 	if(motor->ccr_target < 10) motor->ccr_target = 10;
 
-	if(motor->ccr < motor->ccr_target){
-		if(motor->ccr_target - motor->ccr <= MOTOR_RAMP_STEP){
-			motor->ccr = motor->ccr_target;
-		} else {
-			motor->ccr += MOTOR_RAMP_STEP;
-		}
-	}
-	else if (motor->ccr > motor->ccr_target){
-		if(motor->ccr - motor->ccr_target <= MOTOR_RAMP_STEP){
-			motor->ccr = motor->ccr_target;
-		} else {
-			motor->ccr -= MOTOR_RAMP_STEP;
-		}
-	}
+	motor->ccr = motor->ccr_target;
 
 	__HAL_TIM_SET_COMPARE(motor->htim, TIM_CHANNEL_1, motor->ccr);
-	__HAL_TIM_SET_COMPARE(motor->htim, TIM_CHANNEL_2, ARR-motor->ccr);
+	__HAL_TIM_SET_COMPARE(motor->htim, TIM_CHANNEL_2, ARR - motor->ccr);
 
 	return HAL_OK;
 }
@@ -213,6 +199,6 @@ int motorShellSpeed(h_shell_t* h_shell, int argc, char** argv){
 	h_motor1.ccr_target = (uint32_t)val;
 	h_motor1.duty = (float)val / (float)ARR;
 
-	printf("Target CCR set to %d (ramping gently to limit current)\r\n", val);
+	printf("Target CCR set to %d\r\n", val);
 	return 0;
 }
